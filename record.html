@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Voice test</title>
+<link rel="icon" href="icon-192.png">
+<style>
+  :root { --bg: #f6f5f1; --card: #fff; --ink: #1d1d1b; --muted: #6b6a65; --line: #dedcd4;
+          --accent: #1f6f5c; --accent-ink: #fff; --rec: #b3261e; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #141413; --card: #1f1f1d; --ink: #ecebe6; --muted: #9c9a92; --line: #34332f;
+            --accent: #5fb89f; --accent-ink: #0d1f1a; --rec: #f2a29b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 17px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 480px; margin: 0 auto; padding: 16px 16px 40px; }
+  h1 { font-size: 22px; margin: 8px 0 4px; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .card { margin: 20px 0; padding: 28px 16px; border: 1px solid var(--line); border-radius: 16px;
+          background: var(--card); text-align: center; }
+  #num { color: var(--muted); }
+  #text { font-size: 28px; font-weight: 700; margin-top: 8px; }
+  button { width: 100%; padding: 18px; margin-top: 10px; border: 1px solid var(--line); border-radius: 12px;
+           background: var(--card); color: var(--ink); font: inherit; font-weight: 600; }
+  #go { background: var(--accent); color: var(--accent-ink); border: 0; font-size: 20px; }
+  #go.on { background: var(--rec); }
+  .row { display: flex; gap: 10px; } .row button { flex: 1; }
+  #status { min-height: 1.4em; margin-top: 12px; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Voice test</h1>
+  <p class="muted">Say each command the way you'd say it to the app. Tap Start, speak, tap Stop.
+     Recordings stay on this phone until you download them.</p>
+  <div class="card"><div id="num"></div><div id="text">Loading…</div></div>
+  <button id="go" disabled>Start</button>
+  <div class="row"><button id="back">◀ Back</button><button id="play" disabled>▶ Play</button></div>
+  <p id="status" role="status" aria-live="polite"></p>
+  <button id="dl" disabled>Download zip</button>
+  <button id="wipe">Delete all recordings</button>
+  <p class="muted">Don't redo one just because you think the app will get it wrong. Back + Start redoes a
+     command only for coughs or cut-offs.</p>
+  <p><a href="./">← Check-in</a></p>
+</main>
+<script type="module">
+import { parseCommands, toWav16k, zip } from "./rec.js";
+
+const $ = (id) => document.getElementById(id);
+const say = (m) => { $("status").textContent = m; };
+
+// IndexedDB: recordings survive closing the app halfway
+const db = await new Promise((ok, bad) => {
+  const r = indexedDB.open("voice-test", 1);
+  r.onupgradeneeded = () => r.result.createObjectStore("wav");
+  r.onsuccess = () => ok(r.result); r.onerror = () => bad(r.error);
+});
+const tx = (mode, fn) => new Promise((ok, bad) => {
+  const t = db.transaction("wav", mode), s = t.objectStore("wav"), r = fn(s);
+  t.oncomplete = () => ok(r.result); t.onerror = () => bad(t.error);
+});
+const keys = () => tx("readonly", (s) => s.getAllKeys());
+
+const cmds = parseCommands(await (await fetch("commands.csv")).text());
+let i = 0, ctx, sr, rec = false, chunks = [];
+
+async function show() {
+  const done = new Set(await keys());
+  if (i >= cmds.length) {
+    $("num").textContent = `${done.size}/${cmds.length} recorded`;
+    $("text").textContent = done.size === cmds.length ? "All done. Download the zip." : "Some are missing: go Back.";
+    $("go").disabled = true;
+  } else {
+    $("num").textContent = `${cmds[i].id} of ${cmds.length}${done.has(cmds[i].id) ? " · recorded" : ""}`;
+    $("text").textContent = cmds[i].text; $("go").disabled = false;
+  }
+  $("play").disabled = !(i < cmds.length && done.has(cmds[i].id));
+  $("dl").disabled = done.size === 0;
+  $("dl").textContent = `Download zip (${done.size} of ${cmds.length})`;
+}
+
+// The mic pipeline opens once and keeps running; Start/Stop only switch capture,
+// so the first word isn't lost to start-up delay.
+async function openMic() {
+  // raw mic, no phone clean-up: the app will hear the same
+  const stream = await navigator.mediaDevices.getUserMedia({ audio:
+    { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+  ctx = new AudioContext(); sr = ctx.sampleRate;
+  const node = ctx.createScriptProcessor(2048, 1, 1);  // shortcut: deprecated but everywhere; AudioWorklet if it breaks
+  node.onaudioprocess = (e) => { if (rec) chunks.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
+  ctx.createMediaStreamSource(stream).connect(node); node.connect(ctx.destination);
+}
+
+async function start() {
+  if (!ctx) await openMic();
+  if (ctx.state !== "running") await ctx.resume();
+  chunks = []; rec = true;
+  $("go").textContent = "Stop"; $("go").classList.add("on"); say("Recording…");
+}
+
+async function stop() {
+  rec = false;
+  $("go").textContent = "Start"; $("go").classList.remove("on");
+  const all = new Float32Array(chunks.reduce((a, c) => a + c.length, 0));
+  let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+  if (all.length < sr * 0.5) return say("Under half a second. Tap Start and try again.");
+  const peak = all.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+  await tx("readwrite", (s) => s.put(toWav16k(all, sr), cmds[i].id));
+  say(`Saved ${cmds[i].id}: ${(all.length / sr).toFixed(1)} s${peak < 0.05 ? " (quiet: hold the phone closer)" : ""}`);
+  i++; show();
+}
+
+$("go").onclick = async () => {
+  try { rec ? await stop() : await start(); }
+  catch (e) { say(`Mic problem: ${e.message}. Allow the microphone for this site.`); }
+};
+$("back").onclick = () => { if (i > 0) { i--; show(); } };
+$("play").onclick = async () => {
+  const wav = await tx("readonly", (s) => s.get(cmds[i].id));
+  new Audio(URL.createObjectURL(new Blob([wav], { type: "audio/wav" }))).play();
+};
+$("dl").onclick = async () => {
+  const ids = (await keys()).sort((a, b) => a - b);
+  const files = [];
+  for (const id of ids) files.push({ name: `mine/${String(id).padStart(2, "0")}.wav`, data: await tx("readonly", (s) => s.get(id)) });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(zip(files)); a.download = "voice-test.zip"; a.click();
+  say(`Downloaded ${files.length} recordings as voice-test.zip.`);
+};
+$("wipe").onclick = async () => {
+  if (!confirm("Delete all recordings on this phone? This can't be undone.")) return;
+  await tx("readwrite", (s) => s.clear()); i = 0; say("All recordings deleted."); show();
+};
+
+// resume at the first command not yet recorded
+const done = new Set(await keys());
+i = cmds.findIndex((c) => !done.has(c.id)); if (i < 0) i = cmds.length;
+show();
+</script>
+</body>
+</html>

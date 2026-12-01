@@ -1,6 +1,7 @@
 // Offline shell: network first so updates show at once, cache as fallback. GitHub API calls are never cached.
 const CACHE = "checkin-v1";
-const SHELL = ["./", "index.html", "logic.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
+const SHELL = ["./", "index.html", "logic.js", "manifest.webmanifest", "icon-192.png", "icon-512.png",
+               "record.html", "rec.js", "commands.csv"];
 
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))));
 self.addEventListener("fetch", (e) => {
