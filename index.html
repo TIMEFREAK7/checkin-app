@@ -81,6 +81,14 @@ let token = store.get("token"), type = "";
 function say(msg, bad = false) { $("status").textContent = msg; $("status").className = bad ? "bad" : ""; }
 function ready() { $("log").disabled = !(type && token); }
 
+// Plain-English reason for a failed GitHub call, naming the token setting to fix.
+function why(r, perm) {
+  if (r.status === 401) return "token not accepted: it expired or was regenerated";
+  if (r.status === 403) return `token is missing "${perm}" for akuma-briefs`;
+  if (r.status === 404) return "token can't see akuma-briefs: add it under Repository access";
+  return `GitHub said ${r.status}`;
+}
+
 function gh(path, opts = {}) {
   return fetch(`https://api.github.com/repos/${REPO}${path}`, { ...opts, headers: {
     Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json",
@@ -102,7 +110,7 @@ async function loadRecent() {
   if (!token) return;
   try {
     const r = await gh("/contents/checkin.md", { headers: { Accept: "application/vnd.github.raw" } });
-    if (!r.ok) throw new Error(r.status === 401 ? "token not accepted" : `GitHub said ${r.status}`);
+    if (!r.ok) throw new Error(why(r, "Contents: Read-only"));
     const rows = parseRows(await r.text());
     $("recent").replaceChildren(...rows.map(({ date, type, note }) => {
       const li = document.createElement("li"), s = document.createElement("small");
@@ -118,7 +126,7 @@ $("log").onclick = async () => {
   $("log").disabled = true; say("Sending…");
   try {
     const r = await gh("/issues", { method: "POST", body: JSON.stringify({ title }) });
-    if (!r.ok) throw new Error(r.status === 401 ? "token not accepted" : `GitHub said ${r.status}`);
+    if (!r.ok) throw new Error(why(r, "Issues: Read and write"));
     say(`Sent "${title}". It shows in Recent within a minute.`);
     $("note").value = "";
     setTimeout(loadRecent, 45000);
