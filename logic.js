@@ -9,6 +9,16 @@ export function buildTitle(type, note) {
   return clean ? `${type} ${clean}` : type;
 }
 
+// Issue body: a "date:" line only when backdating (YYYY-MM-DD from <input type=date>).
+export function buildBody(date, today) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date === today) return "";
+  if (date > today) throw new Error("That date is in the future");
+  return `date: ${date}`;
+}
+
+// 2026-11-30 -> 30-11-2026, the format checkin.md uses
+export const toDmy = (iso) => iso.split("-").reverse().join("-");
+
 // Last n rows of checkin.md's table, newest first: [{date, type, note}]
 export function parseRows(md, n = 5) {
   return md.split("\n")

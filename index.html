@@ -32,6 +32,8 @@
   .log { width: 100%; margin-top: 12px; padding: 16px; border: 0; border-radius: 12px;
          background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 700; }
   .log:disabled { opacity: .5; }
+  .day { display: flex; align-items: center; gap: 10px; margin-top: 12px; color: var(--muted); }
+  .day input { flex: 1; color-scheme: light dark; }
   .hint { color: var(--muted); font-size: 14px; margin: 6px 2px 0; }
   #status { min-height: 1.4em; margin: 10px 2px 0; }
   #status.bad { color: var(--bad); }
@@ -53,6 +55,7 @@
     <input id="note" placeholder="45 min chest, Larsen and Toubro…" aria-label="Note" autocomplete="off">
     <button class="mic" id="mic" aria-label="Speak the note" hidden>🎤</button>
   </div>
+  <label class="day">Day <input id="day" type="date"></label>
   <p class="hint">No weight or salary here: this goes to the brief email.</p>
   <button class="log" id="log" disabled>Log</button>
   <p id="status" role="status" aria-live="polite"></p>
@@ -69,7 +72,7 @@
   </details>
 </main>
 <script type="module">
-import { REPO, TYPES, buildTitle, parseRows } from "./logic.js";
+import { REPO, TYPES, buildTitle, buildBody, toDmy, parseRows } from "./logic.js";
 
 const $ = (id) => document.getElementById(id);
 const store = {  // storage can be blocked (private tab); the app still works for this visit
@@ -120,15 +123,19 @@ async function loadRecent() {
   } catch (e) { say(`Couldn't load recent: ${e.message}`, true); }
 }
 
+const today = () => new Date().toLocaleDateString("en-CA");   // YYYY-MM-DD in the phone's time zone
+function resetDay() { $("day").value = $("day").max = today(); }
+
 $("log").onclick = async () => {
-  let title;
-  try { title = buildTitle(type, $("note").value); } catch (e) { return say(e.message, true); }
+  let title, body;
+  try { title = buildTitle(type, $("note").value); body = buildBody($("day").value, today()); }
+  catch (e) { return say(e.message, true); }
   $("log").disabled = true; say("Sending…");
   try {
-    const r = await gh("/issues", { method: "POST", body: JSON.stringify({ title }) });
+    const r = await gh("/issues", { method: "POST", body: JSON.stringify(body ? { title, body } : { title }) });
     if (!r.ok) throw new Error(why(r, "Issues: Read and write"));
-    say(`Sent "${title}". It shows in Recent within a minute.`);
-    $("note").value = "";
+    say(`Sent "${title}"${body ? ` for ${toDmy($("day").value)}` : ""}. It shows in Recent within a minute.`);
+    $("note").value = ""; resetDay();
     setTimeout(loadRecent, 45000);
   } catch (e) {
     say(`Not sent (${e.message}). Your note is still in the box.`, true);  // no data lost
@@ -156,7 +163,7 @@ if (SR) {
 }
 
 if (!token) $("settings").open = true;
-ready(); loadRecent();
+resetDay(); ready(); loadRecent();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>
 </body>

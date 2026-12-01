@@ -1,6 +1,12 @@
 // Self-check: node test.mjs
 import assert from "node:assert/strict";
-import { buildTitle, parseRows } from "./logic.js";
+import { buildTitle, buildBody, toDmy, parseRows } from "./logic.js";
+
+assert.equal(buildBody("2026-11-30", "2026-12-01"), "date: 2026-11-30");
+assert.equal(buildBody("2026-12-01", "2026-12-01"), "");   // today: no body, the Action uses now
+assert.equal(buildBody("", "2026-12-01"), "");             // cleared picker = today
+assert.throws(() => buildBody("2026-12-02", "2026-12-01"));
+assert.equal(toDmy("2026-11-30"), "30-11-2026");
 
 assert.equal(buildTitle("gym", "  45 min\nchest "), "gym 45 min chest");
 assert.equal(buildTitle("walk", ""), "walk");
