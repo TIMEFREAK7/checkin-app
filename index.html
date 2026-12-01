@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Check-in</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#1f6f5c">
+<style>
+  :root { --bg: #f6f5f1; --card: #fff; --ink: #1d1d1b; --muted: #6b6a65; --line: #dedcd4;
+          --accent: #1f6f5c; --accent-ink: #fff; --bad: #b3261e; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #141413; --card: #1f1f1d; --ink: #ecebe6; --muted: #9c9a92; --line: #34332f;
+            --accent: #5fb89f; --accent-ink: #0d1f1a; --bad: #f2a29b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 17px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 480px; margin: 0 auto; padding: 16px 16px 40px; }
+  h1 { font-size: 22px; margin: 8px 0 16px; }
+  h2 { font-size: 15px; color: var(--muted); font-weight: 600; margin: 28px 0 8px; }
+  .types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .types button { padding: 14px 4px; border: 1px solid var(--line); border-radius: 12px;
+                  background: var(--card); color: var(--ink); font: inherit; text-transform: capitalize; }
+  .types button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .note { display: flex; gap: 8px; margin-top: 12px; }
+  input { flex: 1; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px;
+          background: var(--card); color: var(--ink); font: inherit; }
+  .mic { width: 54px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); font-size: 22px; }
+  .mic.on { background: var(--accent); }
+  .log { width: 100%; margin-top: 12px; padding: 16px; border: 0; border-radius: 12px;
+         background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 700; }
+  .log:disabled { opacity: .5; }
+  .hint { color: var(--muted); font-size: 14px; margin: 6px 2px 0; }
+  #status { min-height: 1.4em; margin: 10px 2px 0; }
+  #status.bad { color: var(--bad); }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { padding: 10px 2px; border-bottom: 1px solid var(--line); }
+  li small { color: var(--muted); display: block; }
+  details { margin-top: 28px; color: var(--muted); }
+  details input { width: 100%; margin: 8px 0; }
+  details button { padding: 10px 16px; border: 1px solid var(--line); border-radius: 10px;
+                   background: var(--card); color: var(--ink); font: inherit; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Check-in</h1>
+  <div class="types" role="group" aria-label="Type" id="types"></div>
+  <div class="note">
+    <input id="note" placeholder="45 min chest, Larsen and Toubro…" aria-label="Note" autocomplete="off">
+    <button class="mic" id="mic" aria-label="Speak the note" hidden>🎤</button>
+  </div>
+  <p class="hint">No weight or salary here: this goes to the brief email.</p>
+  <button class="log" id="log" disabled>Log</button>
+  <p id="status" role="status" aria-live="polite"></p>
+
+  <h2>Recent</h2>
+  <ul id="recent"><li><small>Add your token below to see recent check-ins.</small></li></ul>
+
+  <details id="settings">
+    <summary>Token</summary>
+    <p>A GitHub fine-grained token for akuma-briefs only: Issues read and write, Contents read-only.
+       It stays on this phone.</p>
+    <input id="token" type="password" placeholder="github_pat_…" aria-label="GitHub token" autocomplete="off">
+    <button id="save">Save</button> <button id="forget">Forget</button>
+  </details>
+</main>
+<script type="module">
+import { REPO, TYPES, buildTitle, parseRows } from "./logic.js";
+
+const $ = (id) => document.getElementById(id);
+const store = {  // storage can be blocked (private tab); the app still works for this visit
+  get: (k) => { try { return localStorage.getItem(k) || ""; } catch { return ""; } },
+  set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} },
+};
+let token = store.get("token"), type = "";
+
+function say(msg, bad = false) { $("status").textContent = msg; $("status").className = bad ? "bad" : ""; }
+function ready() { $("log").disabled = !(type && token); }
+
+function gh(path, opts = {}) {
+  return fetch(`https://api.github.com/repos/${REPO}${path}`, { ...opts, headers: {
+    Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28", ...opts.headers } });
+}
+
+for (const t of TYPES) {
+  const b = document.createElement("button");
+  b.textContent = t === "pcc" ? "PCC" : t; b.setAttribute("aria-pressed", "false");
+  b.onclick = () => {
+    type = t;
+    for (const x of $("types").children) x.setAttribute("aria-pressed", String(x === b));
+    ready();
+  };
+  $("types").append(b);
+}
+
+async function loadRecent() {
+  if (!token) return;
+  try {
+    const r = await gh("/contents/checkin.md", { headers: { Accept: "application/vnd.github.raw" } });
+    if (!r.ok) throw new Error(r.status === 401 ? "token not accepted" : `GitHub said ${r.status}`);
+    const rows = parseRows(await r.text());
+    $("recent").replaceChildren(...rows.map(({ date, type, note }) => {
+      const li = document.createElement("li"), s = document.createElement("small");
+      li.textContent = `${type}${note ? ": " + note : ""}`;   // textContent only: rows are data
+      s.textContent = date; li.append(s); return li;
+    }));
+  } catch (e) { say(`Couldn't load recent: ${e.message}`, true); }
+}
+
+$("log").onclick = async () => {
+  let title;
+  try { title = buildTitle(type, $("note").value); } catch (e) { return say(e.message, true); }
+  $("log").disabled = true; say("Sending…");
+  try {
+    const r = await gh("/issues", { method: "POST", body: JSON.stringify({ title }) });
+    if (!r.ok) throw new Error(r.status === 401 ? "token not accepted" : `GitHub said ${r.status}`);
+    say(`Sent "${title}". It shows in Recent within a minute.`);
+    $("note").value = "";
+    setTimeout(loadRecent, 45000);
+  } catch (e) {
+    say(`Not sent (${e.message}). Your note is still in the box.`, true);  // no data lost
+  } finally { ready(); }
+};
+
+$("save").onclick = () => {
+  token = $("token").value.trim(); store.set("token", token);
+  $("token").value = ""; $("settings").open = false;
+  say(token ? "Token saved on this phone." : "No token entered.", !token); ready(); loadRecent();
+};
+$("forget").onclick = () => { token = ""; store.set("token", ""); say("Token removed."); ready(); };
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (SR) {
+  $("mic").hidden = false;
+  $("mic").onclick = () => {
+    const rec = new SR(); rec.lang = "en-IN"; rec.interimResults = false;
+    $("mic").classList.add("on");
+    rec.onresult = (e) => { $("note").value = [$("note").value, e.results[0][0].transcript].join(" ").trim(); };
+    rec.onerror = (e) => say(`Mic: ${e.error}`, true);
+    rec.onend = () => $("mic").classList.remove("on");
+    rec.start();
+  };
+}
+
+if (!token) $("settings").open = true;
+ready(); loadRecent();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
