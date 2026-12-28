@@ -36,10 +36,10 @@ import javax.crypto.spec.GCMParameterSpec;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Carries the planner's ticks to the log on GitHub and the log back to the shared folder. */
+/** Carries the planner's and Gym Budy's ticks to the log on GitHub and the log back to the shared folder. */
 final class Sync {
     private static final String REPO = "https://api.github.com/repos/TIMEFREAK7/akuma-briefs";
-    static final String TICKS = "planner-ticks.json", LOG = "checkin-log.json";
+    static final String TICKS = "planner-ticks.json", GYM = "gym-budy-ticks.json", LOG = "checkin-log.json";
 
     /** GitHub said no: trying again won't help until the key or its settings change. */
     static final class Refused extends Exception { Refused(String m) { super(m); } }
@@ -92,13 +92,17 @@ final class Sync {
         if (!Folder.allowed(c, tree)) return "Android took away the access to the shared folder. Pick it again.";
         // The ticks go first: a folder that can't be written must not hold them back.
         String said = "Up to date.";
-        String ticks = Folder.read(c, tree, TICKS);
-        if (ticks == null) said = "Log read. No ticks from the planner yet.";
+        String gym = Folder.read(c, tree, GYM), ticks = Folder.read(c, tree, TICKS);
+        if (gym == null && ticks == null) said = "Log read. No ticks from the planner or Gym Budy yet.";
         else {
+            // Gym Budy first: its row says what was trained, the planner's is only a tick.
+            List<Rules.Row> all = new ArrayList<>();
+            if (gym != null) all.addAll(ticks(gym, "gym-budy", GYM));
+            if (ticks != null) all.addAll(ticks(ticks, "planner", TICKS));
             Set<String> sent = new HashSet<>(prefs(c).getStringSet("sent", new HashSet<>()));
-            List<Rules.Row> rows = Rules.toSend(ticks(ticks), log, sent, today());
+            List<Rules.Row> rows = Rules.toSend(all, log, sent, today());
             if (!rows.isEmpty()) {
-                post(key, "check-ins from the planner", Rules.issue(rows));
+                post(key, "check-ins from the phone", Rules.issue(rows));
                 sent.removeIf(k -> k.compareTo(LocalDate.now().minusDays(30).toString()) < 0);
                 for (Rules.Row r : rows) sent.add(r.key());
                 prefs(c).edit().putStringSet("sent", sent).commit();
@@ -111,18 +115,18 @@ final class Sync {
     }
 
     /** {"app":"planner","version":1,"rows":[{"date":"2026-12-28","type":"gym","note":"","count":1}]} */
-    private static List<Rules.Row> ticks(String text) throws Exception {
+    private static List<Rules.Row> ticks(String text, String app, String file) throws Exception {
         List<Rules.Row> all = new ArrayList<>();
         try {
             JSONObject o = new JSONObject(text);
-            if (!"planner".equals(o.optString("app")) || o.optInt("version") != 1) throw new Exception();
+            if (!app.equals(o.optString("app")) || o.optInt("version") != 1) throw new Exception();
             JSONArray rows = o.getJSONArray("rows");
             for (int i = 0; i < rows.length(); i++) {
                 JSONObject r = rows.getJSONObject(i);
                 all.add(new Rules.Row(r.getString("date"), r.getString("type"), r.optString("note"), r.optInt("count", 1)));
             }
         } catch (Exception e) {
-            throw new Exception(TICKS + " can't be understood");
+            throw new Exception(file + " can't be understood");
         }
         return all;
     }

@@ -33,6 +33,8 @@ Replaces the web page once it has run well for a week. Same screen, and it also 
 - About every hour, and at 6 AM (with up to 3 more tries if there's no internet), it reads `checkin.md` and the file
   `planner-ticks.json` in a folder shared with the planner app. Ticks of finished days that aren't in the log yet go to
   GitHub as one issue. It then writes the log to `checkin-log.json` in the same folder, for the planner to read.
+- It reads `gym-budy-ticks.json` from the same folder in the same way (`"app":"gym-budy"`). If both have a gym or walk for a
+  day, only Gym Budy's row goes.
 - The planner has no internet access and never sees the token.
 - The token is kept locked with a key from the phone's own key store. It goes only to api.github.com.
 - It refuses a folder that holds the planner's private backup.

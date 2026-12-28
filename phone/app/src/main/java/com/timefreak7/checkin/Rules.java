@@ -59,6 +59,8 @@ final class Rules {
         for (Row t : ticks) {
             if (!t.date.matches("\\d{4}-\\d\\d-\\d\\d") || !TYPES.contains(t.type)) continue;
             if (t.date.compareTo(today) >= 0 || t.date.compareTo(oldest) < 0) continue;
+            // The planner and Gym Budy can both hold the same day's gym or walk: the first one goes.
+            if (moved(t) && out.stream().anyMatch(o -> moved(o) && o.date.equals(t.date))) continue;
             Row r = missing(t, log);
             if (r != null && !sent.contains(r.key())) out.add(r);
         }

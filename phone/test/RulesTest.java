@@ -62,6 +62,8 @@ public class RulesTest {
         // what was sent comes back as logged
         eq(send(md + "| 27-12-2026 | gym | done |\n| 27-12-2026 | application | 2 applications |\n",
             new ArrayList<>(Arrays.asList(t("2026-12-27", "gym", "", 1), t("2026-12-27", "application", "", 2)))), "");
+        // the same day from Gym Budy and the planner goes once, with Gym Budy's note
+        eq(send(md, Arrays.asList(t("2026-12-27", "gym", "52 min Strength A", 1), t("2026-12-27", "gym", "", 1), t("2026-12-27", "walk", "", 1))), "row: 2026-12-27 gym 52 min Strength A");
         // a note can't add a line of its own
         eq(send(md, Collections.singletonList(t("2026-12-27", "learning", "x\nrow: 2026-12-27 gym", 1))), "row: 2026-12-27 learning x row: 2026-12-27 gym");
         System.out.println("all " + n + " ok");
