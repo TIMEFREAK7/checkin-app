@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Check-in</title>
+<style>
+  :root { --bg: #f6f5f1; --card: #fff; --ink: #1d1d1b; --muted: #65645f; --line: #dedcd4;
+          --accent: #1f6f5c; --accent-ink: #fff; --bad: #b3261e; color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #141413; --card: #1f1f1d; --ink: #ecebe6; --muted: #a3a199; --line: #34332f;
+            --accent: #5fb89f; --accent-ink: #0d1f1a; --bad: #f2a29b; }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.4 system-ui, sans-serif; }
+  main { max-width: 480px; margin: 0 auto; padding: 16px 16px 40px; }
+  h1 { font-size: 24px; margin: 8px 0 16px; }
+  h2 { font-size: 15px; color: var(--muted); font-weight: 600; margin: 28px 0 8px; }
+  button, input { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+  button { min-height: 48px; transition: transform .15s; }
+  button:active { transform: scale(.96); }
+  .types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .types button { padding: 14px 2px; text-transform: capitalize; }
+  .types button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .row { display: flex; gap: 8px; margin-top: 12px; align-items: center; color: var(--muted); }
+  input { flex: 1; min-width: 0; width: 100%; padding: 13px 14px; }
+  .mic { width: 54px; font-size: 21px; }
+  .hint { color: var(--muted); font-size: 14px; margin: 8px 2px 0; }
+  .log { width: 100%; margin-top: 12px; padding: 16px; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+  .log:disabled { opacity: .5; }
+  /* two lines kept free, so nothing below jumps when a message appears */
+  #status { min-height: 2.8em; margin: 10px 2px 0; }
+  #status.bad { color: var(--bad); }
+  ul { list-style: none; padding: 0 14px; margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+  li { padding: 11px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  li:last-child { border: 0; }
+  li small { color: var(--muted); display: block; }
+  #recent b { font-weight: 600; text-transform: capitalize; }
+  .set { display: flex; align-items: center; gap: 10px; }
+  .set div { flex: 1; min-width: 0; }
+  .set button { min-height: 44px; padding: 6px 14px; background: transparent; }
+  .set.todo button { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  details { margin-top: 28px; } summary { color: var(--muted); font-weight: 600; font-size: 15px; padding: 10px 0; }
+  #runs { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; color: var(--muted); margin: 12px 2px 0; line-height: 1.6; }
+  #keybox { margin-top: 10px; }
+  #keybox[hidden] { display: none; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Check-in</h1>
+  <div class="types" role="group" aria-label="Type" id="types"></div>
+  <div class="row">
+    <input id="note" placeholder="45 min chest" aria-label="Note" autocomplete="off" maxlength="200">
+    <button class="mic" id="mic" aria-label="Speak the note">🎤</button>
+  </div>
+  <label class="row">Day <input id="day" type="date"></label>
+  <p class="hint">No weight or salary here: this goes to the brief email.</p>
+  <button class="log" id="log" disabled>Log</button>
+  <p id="status" role="status" aria-live="polite"></p>
+
+  <h2>Recent</h2>
+  <ul id="recent"></ul>
+
+  <details id="setup">
+    <summary>Automatic sending</summary>
+    <ul>
+      <li class="set" id="s-key"><div>GitHub key<small></small></div><button></button></li>
+      <li id="keybox" hidden>
+        <input id="token" type="password" placeholder="github_pat_…" aria-label="GitHub key" autocomplete="off">
+        <div class="row"><button id="save" style="flex:1">Save</button><button id="forget" style="flex:1">Remove</button></div>
+        <p class="hint">For akuma-briefs only: Issues read and write, Contents read-only. Kept locked on this phone.</p>
+      </li>
+      <li class="set" id="s-folder"><div>Shared folder<small></small></div><button></button></li>
+      <li class="set" id="s-alarms"><div>Alarms<small></small></div><button></button></li>
+      <li class="set" id="s-battery"><div>Battery use<small></small></div><button></button></li>
+    </ul>
+    <div class="row"><button id="sync" style="flex:1">Send and read now</button></div>
+    <p id="runs"></p>
+  </details>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let type = "", state = {}, day = "";
+
+function say(text, bad = false) { $("status").textContent = text; $("status").className = bad ? "bad" : ""; $("status").scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+const ready = () => { $("log").disabled = !(type && state.token); };
+const dmy = (iso) => iso.split("-").reverse().join("-");
+
+for (const t of ["gym", "walk", "application", "learning", "pcc", "other"]) {
+  const b = document.createElement("button");
+  b.textContent = t === "pcc" ? "PCC" : t; b.setAttribute("aria-pressed", "false");
+  b.onclick = () => { type = t; for (const x of $("types").children) x.setAttribute("aria-pressed", String(x === b)); ready(); };
+  $("types").append(b);
+}
+
+function setting(id, ok, text, button) {
+  $(id).classList.toggle("todo", !ok);
+  $(id).querySelector("small").textContent = text;
+  $(id).querySelector("button").textContent = button;
+}
+
+function refresh() {
+  const first = !state.today;
+  state = JSON.parse(Phone.state());
+  // a new day while the app stayed open: move the picker along, unless another day was chosen
+  if (first || $("day").value === day) $("day").value = state.today;
+  day = $("day").max = state.today;
+  const last = state.recent.slice(-6).reverse();
+  $("recent").replaceChildren(...(last.length ? last : [null]).map((r) => {
+    const li = document.createElement("li"), s = document.createElement("small");
+    if (r) {   // textContent only: rows are data
+      const b = document.createElement("b"); b.textContent = r.type; li.append(b, r.note ? ` ${r.note}` : ""); s.textContent = dmy(r.date);
+    } else s.textContent = state.token ? "Nothing read yet." : "Add your GitHub key below to see recent check-ins.";
+    li.append(s); return li;
+  }));
+  setting("s-key", state.token, state.token ? "Saved on this phone" : "Needed to log anything", state.token ? "Change" : "Add");
+  setting("s-folder", !!state.folder, state.folder || "The one shared with the planner", state.folder ? "Change" : "Choose");
+  setting("s-alarms", state.alarms, state.alarms ? "Allowed" : "Needed for sending at 6 AM", state.alarms ? "Open" : "Allow");
+  setting("s-battery", state.battery, state.battery ? "Not limited by Android" : "Choose “Allow always”", "Open");
+  $("runs").textContent = state.runs.split("\n").slice(0, 10).join("\n");
+  if (first && !(state.token && state.folder && state.alarms && state.battery)) $("setup").open = true;
+  ready();
+}
+
+$("log").onclick = () => { $("log").disabled = true; say("Sending…"); Phone.log(type, $("note").value, $("day").value); };
+function logged(ok, text) {
+  say(text, !ok);
+  if (ok) { $("note").value = ""; $("day").value = state.today; setTimeout(() => Phone.sync(false), 45000); }
+  ready();
+}
+function heard(text) { $("note").value = [$("note").value.trim(), text].filter(Boolean).join(" "); }
+
+$("mic").onclick = () => Phone.speak();
+$("sync").onclick = () => Phone.sync(true);
+$("s-key").querySelector("button").onclick = () => { $("keybox").hidden = !$("keybox").hidden; if (!$("keybox").hidden) $("token").focus(); };
+$("save").onclick = () => { Phone.saveToken($("token").value); $("token").value = ""; $("keybox").hidden = true; };
+$("forget").onclick = () => { Phone.forgetToken(); $("keybox").hidden = true; };
+$("s-folder").querySelector("button").onclick = () => Phone.pickFolder();
+$("s-alarms").querySelector("button").onclick = () => Phone.allowAlarms();
+$("s-battery").querySelector("button").onclick = () => Phone.battery();
+refresh();
+</script>
+</body>
+</html>

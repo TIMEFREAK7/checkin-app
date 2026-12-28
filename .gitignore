@@ -1,1 +1,6 @@
 .claude/
+phone/.gradle/
+phone/build/
+phone/app/build/
+*.jks
+keystore.properties
