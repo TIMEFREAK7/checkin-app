@@ -7,8 +7,8 @@ android {
         applicationId 'com.timefreak7.checkin'
         minSdkVersion 29
         targetSdkVersion 36
-        versionCode 2
-        versionName '0.1.1'
+        versionCode 3
+        versionName '0.2.0'
     }
     // Release signing: scripts/build-apk.ps1 sets these from home\keys\checkin\keystore.properties on the SSD.
     def keystoreFile = System.getenv('KEYSTORE_FILE')

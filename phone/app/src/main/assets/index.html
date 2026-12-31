@@ -150,6 +150,14 @@ function logged(ok, text) {
 }
 function heard(text) { $("note").value = [$("note").value.trim(), text].filter(Boolean).join(" "); }
 
+// From the widget and the long-press menu. It only gets things ready: Log stays a tap of yours.
+function go(what) {
+  if (what === "speak") return Phone.speak();
+  if (what === "send") return Phone.sync(true);
+  const at = ["application", "learning"].indexOf(what);
+  if (at < 0) return;
+  $("types").children[at + 2].click(); $("note").focus();
+}
 $("mic").onclick = () => Phone.speak();
 $("sync").onclick = () => Phone.sync(true);
 $("s-key").querySelector("button").onclick = () => { $("keybox").hidden = !$("keybox").hidden; if (!$("keybox").hidden) $("token").focus(); };

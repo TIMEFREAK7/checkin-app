@@ -46,9 +46,10 @@ final class Sync {
 
     static final class Offline extends Exception {}
 
-    static final String NO_NET = "No internet.";
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("checkin", Context.MODE_PRIVATE); }
+
+    static final String NO_NET = "No internet.";
 
     static String today() { return LocalDate.now().toString(); }
 
@@ -71,7 +72,25 @@ final class Sync {
         lines.add(0, line);
         // commit(), not apply(): the app may be stopped right after.
         prefs(c).edit().putString("runs", String.join("\n", lines.subList(0, Math.min(lines.size(), 40))).trim()).commit();
+        try { widget(c, said); } catch (Exception e) { android.util.Log.w("checkin", "The widget was not updated", e); } // never a reason to lose a run
         return said;
+    }
+
+    /** What the widget shows. days: the dates with a run that worked. No internet changes nothing: the next run settles it. */
+    private static void widget(Context c, String said) throws Exception {
+        JSONObject o = WidgetKit.data(c), days = o.optJSONObject("days");
+        if (days == null) days = new JSONObject();
+        if (!o.has("from")) o.put("from", today());
+        if (!said.equals(NO_NET)) {
+            o.put("why", Rules.brief(said));
+            if (Rules.brief(said).isEmpty()) {
+                days.put(today(), 1);
+                o.put("at", System.currentTimeMillis());
+            }
+        }
+        String old = LocalDate.now().minusDays(7).toString();
+        for (java.util.Iterator<String> i = days.keys(); i.hasNext(); ) if (i.next().compareTo(old) < 0) i.remove();
+        WidgetKit.save(c, Widgets.ALL, o.put("days", days).toString());
     }
 
     static boolean trouble(String said) { return !said.startsWith("Sent") && !said.startsWith("Up to date") && !said.startsWith("Log read"); }

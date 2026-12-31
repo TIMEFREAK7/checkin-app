@@ -93,6 +93,15 @@ final class Rules {
     }
 
     /** Plain-English reason for a refused call, naming the setting to fix. */
+    /** What stopped a run, short enough for the widget. "" when the ticks got through. */
+    static String brief(String said) {
+        if (said.startsWith("Sent") || said.startsWith("Up to date") || said.startsWith("Log read. No ticks")) return "";
+        if (said.equals("No GitHub key yet.")) return "Add the GitHub key";
+        if (said.contains("expired")) return "The key has expired";
+        if (said.contains(" key ") || said.contains("key.")) return "Check the GitHub key";
+        return said.toLowerCase(Locale.UK).contains("folder") ? "Check the shared folder" : "Open to see why";
+    }
+
     static String why(int status, String permission) {
         if (status == 401) return "GitHub doesn't accept the key. It has expired or was deleted.";
         if (status == 403) return "The key is missing \"" + permission + "\" for akuma-briefs.";

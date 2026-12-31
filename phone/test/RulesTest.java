@@ -66,6 +66,15 @@ public class RulesTest {
         eq(send(md, Arrays.asList(t("2026-12-27", "gym", "52 min Strength A", 1), t("2026-12-27", "gym", "", 1), t("2026-12-27", "walk", "", 1))), "row: 2026-12-27 gym 52 min Strength A");
         // a note can't add a line of its own
         eq(send(md, Collections.singletonList(t("2026-12-27", "learning", "x\nrow: 2026-12-27 gym", 1))), "row: 2026-12-27 learning x row: 2026-12-27 gym");
+        // the widget: quiet when it worked, otherwise what to do
+        for (String s : new String[] { "Sent 2 ticks.", "Up to date.", "Log read. No ticks from the planner or Gym Budy yet." }) eq(Rules.brief(s), "");
+        eq(Rules.brief(Rules.why(401, "")), "The key has expired");
+        eq(Rules.brief(Rules.why(403, "Issues")), "Check the GitHub key");
+        eq(Rules.brief(Rules.why(404, "")), "Check the GitHub key");
+        eq(Rules.brief("Log read. No shared folder yet."), "Check the shared folder");
+        eq(Rules.brief("Android took away the access to the shared folder. Pick it again."), "Check the shared folder");
+        eq(Rules.brief("Folder problem: planner-ticks.json can't be understood."), "Check the shared folder");
+        eq(Rules.brief(Rules.why(418, "")), "Open to see why");
         System.out.println("all " + n + " ok");
     }
 }

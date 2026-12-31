@@ -20,5 +20,14 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- widgets: written by widget-kit/sync.mjs -->
+        <receiver android:name=".Widgets$Sent" android:exported="false" android:label="@string/w_sent">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_sent" />
+        </receiver>
+        <!-- /widgets -->
     </application>
 </manifest>

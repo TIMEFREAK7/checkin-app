@@ -24,6 +24,7 @@ import org.json.JSONObject;
 public class MainActivity extends Activity {
     private static final int PICK = 1, SPEAK = 2;
     private WebView web;
+    private String want; // what a widget or a shortcut asked for, until the page is there
 
     @Override
     protected void onCreate(Bundle b) {
@@ -36,6 +37,8 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; } // never leaves the page
+            @Override
+            public void onPageFinished(WebView v, String url) { if (want != null) js("go(" + JSONObject.quote(want) + ")"); want = null; }
         });
         web.addJavascriptInterface(new Phone(), "Phone");
         FrameLayout f = new FrameLayout(this);
@@ -47,7 +50,25 @@ public class MainActivity extends Activity {
             return WindowInsets.CONSUMED;
         });
         setContentView(f);
+        // not again when Android restores the app, or when it is picked from the recent apps
+        if (b == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) want = asked(getIntent());
         web.loadUrl("file:///android_asset/index.html");
+        WidgetKit.shortcuts(this, "#a63d2b", Widgets.SHORTCUTS);
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        String w = asked(i);
+        if (w == null) return;
+        if (web.getProgress() < 100) want = w;
+        else js("go(" + JSONObject.quote(w) + ")");
+    }
+
+    /** checkin://log/learning gives "learning". The page knows which words it takes. */
+    private static String asked(Intent i) {
+        Uri u = i.getData();
+        return u != null && "checkin".equals(u.getScheme()) && "log".equals(u.getHost()) ? u.getLastPathSegment() : null;
     }
 
     @Override

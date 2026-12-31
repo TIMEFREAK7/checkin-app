@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="w_sent">Sent?</string>
+    <string name="w_sent_about">Whether your ticks reached GitHub, and two quick logs</string>
+</resources>
